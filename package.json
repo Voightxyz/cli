@@ -1,0 +1,52 @@
+{
+  "name": "voight",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open the coding agent you already use, connected to Voight, with one command.",
+  "keywords": [
+    "voight",
+    "coding-agent",
+    "launcher",
+    "llm",
+    "ai-gateway",
+    "codex",
+    "opencode",
+    "claude-code"
+  ],
+  "homepage": "https://voight.xyz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Voightxyz/cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Voightxyz/cli/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Voight (https://voight.xyz)",
+  "type": "module",
+  "bin": {
+    "voight": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-timeout=60000 test/*.test.ts",
+    "build:binary": "npm run build && node scripts/build-binary.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@voightxyz/gateway": "0.1.4",
+    "esbuild": "0.25.12",
+    "postject": "1.0.0-alpha.6",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

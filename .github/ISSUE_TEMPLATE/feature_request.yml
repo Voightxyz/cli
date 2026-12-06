@@ -1,0 +1,16 @@
+name: Feature or tool request
+description: A feature, or a coding agent you want voight to open
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The problem you are trying to solve, in your own words
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Tool, if this is a tool request
+      placeholder: "Name, and a link to it"

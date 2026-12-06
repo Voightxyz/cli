@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: read-all
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+        exclude:
+          # Node 20 does not expand the test glob itself, and cmd.exe does not either.
+          - os: windows-latest
+            node: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: shellcheck install.sh
+        if: runner.os == 'Linux'
+        run: shellcheck install.sh
+
+  windows-e2e:
+    name: Windows (installer and real tools)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: voight.exe, packaged like a release
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build:binary
+          Copy-Item bin/voight-windows-x64.exe bin/voight.exe
+          Compress-Archive -Path bin/voight.exe -DestinationPath bin/voight-windows-x64.zip -Force
+      - name: The real tools (npm installs them as .cmd shims)
+        run: npm install -g @openai/codex @opencode/cli @anthropic-ai/claude-code
+      - name: End to end
+        shell: pwsh
+        run: |
+          $version = node -p "require('./package.json').version"
+          node test/e2e/windows-e2e.mjs bin/voight-windows-x64.zip $version

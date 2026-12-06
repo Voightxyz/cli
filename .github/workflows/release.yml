@@ -1,0 +1,121 @@
+name: Release
+
+# Pushing a tag `v<version>` (matching package.json) builds voight for macOS,
+# Linux and Windows, then publishes a GitHub release with one archive per
+# platform, build provenance next to each, and SHA256SUMS.
+# The release stays a draft until every file is uploaded, so the install
+# scripts (voight.xyz/install, voight.xyz/install.ps1) never see a
+# half-published version.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build (for example v0.1.0)
+        required: true
+
+permissions: read-all
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Tag matches package.json
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          [ "$TAG" = "$want" ] || { echo "tag $TAG does not match $want"; exit 1; }
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --draft \
+            --title "voight ${TAG#v}" \
+            --notes "Install or update. macOS and Linux: \`curl -fsSL https://voight.xyz/install | sh\`. Windows (PowerShell): \`irm https://voight.xyz/install.ps1 | iex\`. Then \`voight run\`. Check a download against SHA256SUMS, or its provenance with \`gh attestation verify <file> --repo Voightxyz/cli\`."
+
+  binaries:
+    name: Binary (${{ matrix.name }})
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, arch: x64 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, arch: arm64 }
+          - { name: macos-arm64, os: macos-latest, arch: arm64 }
+          - { name: macos-x64, os: macos-latest, arch: x64 }
+          - { name: windows-x64, os: windows-latest, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          architecture: ${{ matrix.arch }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:binary
+      - name: Package
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "bin/voight-${{ matrix.name }}.exe" bin/voight.exe
+            (cd bin && 7z a -bd "voight-${{ matrix.name }}.zip" voight.exe >/dev/null)
+            echo "ASSET=bin/voight-${{ matrix.name }}.zip" >> "$GITHUB_ENV"
+          else
+            cp "bin/voight-${{ matrix.name }}" bin/voight
+            tar -czf "bin/voight-${{ matrix.name }}.tar.gz" -C bin voight
+            echo "ASSET=bin/voight-${{ matrix.name }}.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.ASSET }}
+      - name: Upload to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          node -e "const fs=require('fs');fs.writeFileSync(process.argv[2],JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1],'utf8')))+'\\n')" "$BUNDLE" "$ASSET.intoto.jsonl"
+          gh release upload "$TAG" "$ASSET" "$ASSET.intoto.jsonl" --clobber
+
+  publish:
+    name: Checksums and publish
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: SHA256SUMS, then publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir assets
+          gh release download "$TAG" --dir assets --pattern 'voight-*.tar.gz' --pattern 'voight-*.zip'
+          [ "$(ls assets | wc -l)" -eq 5 ] || { echo "expected 5 archives"; ls assets; exit 1; }
+          (cd assets && sha256sum voight-*.tar.gz voight-*.zip > SHA256SUMS)
+          gh release upload "$TAG" assets/SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false --latest
