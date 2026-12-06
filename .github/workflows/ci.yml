@@ -9,16 +9,22 @@ permissions: read-all
 
 jobs:
   test:
-    name: Test (${{ matrix.os }}, node ${{ matrix.node }})
+    name: Test (${{ matrix.os }}, node ${{ matrix.node }}${{ matrix.arch != 'native' && format(', {0}', matrix.arch) || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 22]
+        arch: [native]
         exclude:
           # Node 20 does not expand the test glob itself, and cmd.exe does not either.
           - os: windows-latest
             node: 20
+        include:
+          # Intel Node on Apple Silicon (Rosetta), as the macos-x64 release binary is built.
+          - os: macos-latest
+            node: 22
+            arch: x64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,6 +32,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
+          architecture: ${{ matrix.arch != 'native' && matrix.arch || '' }}
           cache: npm
       - run: npm ci
       - run: npm run typecheck

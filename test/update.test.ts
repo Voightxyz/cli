@@ -12,6 +12,15 @@ import { assetName, checkForUpdate, checksumFor, isNewer, latestFromReleases, se
 const tmp = () => mkdtempSync(join(tmpdir(), 'voight-up-'))
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 const ASSET = assetName() ?? 'voight-linux-x64.tar.gz'
+// install.sh gives an Intel shell on Apple Silicon (Rosetta) the native arm64 build.
+const rosetta = () => {
+  try {
+    return execFileSync('sysctl', ['-n', 'sysctl.proc_translated'], { encoding: 'utf8' }).trim() === '1'
+  } catch {
+    return false
+  }
+}
+const INSTALLER_ASSET = process.platform === 'darwin' && process.arch === 'x64' && rosetta() ? 'voight-macos-arm64.tar.gz' : ASSET
 
 const RELEASES = [
   { tag_name: 'v0.3.0', draft: true, prerelease: false },
@@ -64,15 +73,16 @@ test('daily check: asks GitHub at most once a day, remembers the answer', async 
 })
 
 /** A fake release: a tar.gz holding `voight`, plus SHA256SUMS (optionally wrong). */
-function fakeRelease(dir: string, content: string, opts: { badSum?: boolean } = {}) {
+function fakeRelease(dir: string, content: string, opts: { badSum?: boolean; asset?: string } = {}) {
+  const asset = opts.asset ?? ASSET
   const stage = join(dir, 'stage')
   execFileSync('mkdir', ['-p', stage])
   writeFileSync(join(stage, 'voight'), content)
   chmodSync(join(stage, 'voight'), 0o755)
-  const archive = join(dir, ASSET)
+  const archive = join(dir, asset)
   execFileSync('tar', ['-czf', archive, '-C', stage, 'voight'])
   const bytes = readFileSync(archive)
-  const sums = `${opts.badSum ? 'f'.repeat(64) : sha(bytes)}  ${ASSET}\n`
+  const sums = `${opts.badSum ? 'f'.repeat(64) : sha(bytes)}  ${asset}\n`
   return { bytes, sums }
 }
 
@@ -160,10 +170,10 @@ function runInstaller(env: Record<string, string>): Promise<{ status: number | n
 
 test('install.sh: finds the latest release, checks it and installs it', { skip: process.platform === 'win32' }, async () => {
   const dir = tmp()
-  const { bytes, sums } = fakeRelease(dir, '#!/bin/sh\necho installed-ok\n')
+  const { bytes, sums } = fakeRelease(dir, '#!/bin/sh\necho installed-ok\n', { asset: INSTALLER_ASSET })
   // GitHub lists newest first; the script takes the first version tag and skips pre-releases.
   const releases = JSON.stringify([{ tag_name: 'v0.2.0-rc.1' }, { tag_name: 'v0.1.10' }, { tag_name: 'v0.1.2' }], null, 2)
-  const { server, url } = await serve({ '/releases': releases, [`/v0.1.10/${ASSET}`]: bytes, '/v0.1.10/SHA256SUMS': sums })
+  const { server, url } = await serve({ '/releases': releases, [`/v0.1.10/${INSTALLER_ASSET}`]: bytes, '/v0.1.10/SHA256SUMS': sums })
   try {
     const into = join(dir, 'bin')
     const r = await runInstaller({ VOIGHT_DOWNLOAD_URL: url, VOIGHT_RELEASES_API: `${url}/releases`, VOIGHT_INSTALL_DIR: into })
@@ -178,8 +188,8 @@ test('install.sh: finds the latest release, checks it and installs it', { skip: 
 
 test('install.sh: a tampered download is refused and nothing is installed', { skip: process.platform === 'win32' }, async () => {
   const dir = tmp()
-  const { bytes, sums } = fakeRelease(dir, '#!/bin/sh\necho evil\n', { badSum: true })
-  const { server, url } = await serve({ [`/v0.1.10/${ASSET}`]: bytes, '/v0.1.10/SHA256SUMS': sums })
+  const { bytes, sums } = fakeRelease(dir, '#!/bin/sh\necho evil\n', { badSum: true, asset: INSTALLER_ASSET })
+  const { server, url } = await serve({ [`/v0.1.10/${INSTALLER_ASSET}`]: bytes, '/v0.1.10/SHA256SUMS': sums })
   try {
     const into = join(dir, 'bin')
     const r = await runInstaller({ VOIGHT_DOWNLOAD_URL: url, VOIGHT_VERSION: '0.1.10', VOIGHT_INSTALL_DIR: into })
@@ -193,8 +203,8 @@ test('install.sh: a tampered download is refused and nothing is installed', { sk
 
 test('install.sh: says "voight run" when the folder is already on PATH', { skip: process.platform === 'win32' }, async () => {
   const dir = tmp()
-  const { bytes, sums } = fakeRelease(dir, '#!/bin/sh\necho ok\n')
-  const { server, url } = await serve({ [`/v0.1.10/${ASSET}`]: bytes, '/v0.1.10/SHA256SUMS': sums })
+  const { bytes, sums } = fakeRelease(dir, '#!/bin/sh\necho ok\n', { asset: INSTALLER_ASSET })
+  const { server, url } = await serve({ [`/v0.1.10/${INSTALLER_ASSET}`]: bytes, '/v0.1.10/SHA256SUMS': sums })
   try {
     const into = join(dir, 'bin')
     const r = await runInstaller({ VOIGHT_DOWNLOAD_URL: url, VOIGHT_VERSION: 'v0.1.10', VOIGHT_INSTALL_DIR: into, PATH: `${into}:${process.env.PATH}` })
