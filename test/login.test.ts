@@ -47,7 +47,7 @@ function parse(url: string) {
 
 test('approvalUrl points at the panel page with port, state and name', () => {
   const u = new URL(approvalUrl('https://dashboard.voight.xyz', 51234, 'st', 'My Mac'))
-  assert.equal(u.origin + u.pathname, 'https://dashboard.voight.xyz/router/cli')
+  assert.equal(u.origin + u.pathname, 'https://dashboard.voight.xyz/gateway/cli')
   assert.equal(u.searchParams.get('port'), '51234')
   assert.equal(u.searchParams.get('state'), 'st')
   assert.equal(u.searchParams.get('name'), 'My Mac')
@@ -119,7 +119,7 @@ test('Cancel in the browser stops the sign-in', async () => {
 test('times out, and prints the link when no browser opens', async () => {
   const c = ctx()
   await assert.rejects(browserLogin(c.ctx, { openBrowser: async () => false, timeoutMs: 150 }), (err: unknown) => err instanceof LoginError && /timed out/.test(err.message))
-  assert.match(c.text(), /Open this link to continue:\n  https:\/\/dashboard\.voight\.xyz\/router\/cli\?port=/)
+  assert.match(c.text(), /Open this link to continue:\n  https:\/\/dashboard\.voight\.xyz\/gateway\/cli\?port=/)
 })
 
 test('remote sessions get a hint about VOIGHT_API_KEY; VOIGHT_DASHBOARD_URL overrides the page', async () => {
@@ -135,6 +135,6 @@ test('remote sessions get a hint about VOIGHT_API_KEY; VOIGHT_DASHBOARD_URL over
     }),
     LoginError,
   )
-  assert.match(seen, /^http:\/\/localhost:3110\/dashboard\/router\/cli\?/)
+  assert.match(seen, /^http:\/\/localhost:3110\/dashboard\/gateway\/cli\?/)
   assert.match(c.text(), /remote session/)
 })

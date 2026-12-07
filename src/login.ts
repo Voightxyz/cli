@@ -11,7 +11,7 @@ import { style } from './ui.js'
  * Browser sign-in, with no key to copy:
  *
  *   1. The launcher listens on 127.0.0.1 (a random port) and opens
- *      dashboard.voight.xyz/router/cli?port=…&state=…&name=…
+ *      dashboard.voight.xyz/gateway/cli?port=…&state=…&name=…
  *   2. You approve there, signed in to your Voight account. The page creates
  *      a key for this computer and posts it straight back to the port above
  *      (a top-level form post: the key is never shown, never in a URL).
@@ -43,7 +43,7 @@ export class LoginError extends Error {}
 
 export function approvalUrl(dashboard: string, port: number, state: string, name: string): string {
   // Appended, not resolved: a dashboard under a path (local dev: /dashboard) keeps it.
-  const url = new URL(`${trimTrailingSlashes(dashboard)}/router/cli`)
+  const url = new URL(`${trimTrailingSlashes(dashboard)}/gateway/cli`)
   url.searchParams.set('port', String(port))
   url.searchParams.set('state', state)
   url.searchParams.set('name', name)
@@ -114,7 +114,7 @@ export async function browserLogin(ctx: LoginContext, opts: LoginOptions = {}): 
       const opened = await open(url).catch(() => false)
       ctx.output.write(opened ? `${s.dim(`If it did not open, visit:\n  ${url}`)}\n` : `Open this link to continue:\n  ${url}\n`)
       if (ctx.env.SSH_CONNECTION || ctx.env.SSH_TTY) {
-        ctx.output.write(`${s.warn('This looks like a remote session.')} The link only works in a browser on this same machine. Otherwise, press Ctrl+C and set VOIGHT_API_KEY to a key from dashboard.voight.xyz/router/keys.\n`)
+        ctx.output.write(`${s.warn('This looks like a remote session.')} The link only works in a browser on this same machine. Otherwise, press Ctrl+C and set VOIGHT_API_KEY to a key from dashboard.voight.xyz/gateway/keys.\n`)
       }
       ctx.output.write(`${s.dim('Waiting for approval…')}\n`)
     })

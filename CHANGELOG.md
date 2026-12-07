@@ -2,6 +2,12 @@
 
 The voight launcher. Releases are tagged `v<version>`.
 
+## 0.1.1
+
+### Changed
+
+- Sign-in and key links point to dashboard.voight.xyz/gateway, the new home of the Gateway pages. Links to the old /router pages still redirect, so 0.1.0 keeps signing in.
+
 ## 0.1.0
 
 ### Added

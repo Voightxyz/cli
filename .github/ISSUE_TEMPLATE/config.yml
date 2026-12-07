@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/Voightxyz/cli/blob/main/SECURITY.md
     about: Please report security problems by email, not in a public issue.
   - name: Your Voight account, keys or balance
-    url: https://dashboard.voight.xyz/router
+    url: https://dashboard.voight.xyz/gateway
     about: Questions about the hosted Voight Gateway.
