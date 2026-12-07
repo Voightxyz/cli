@@ -93,7 +93,7 @@ async function run(cmd: Extract<Command, { name: 'run' }>, d: Deps): Promise<num
   // 1. The key: this computer's, VOIGHT_API_KEY, or a browser sign-in now.
   let key = readKey(d.configDir, d.env)
   if (!key) {
-    if (!interactive(d)) throw new UsageError('No Voight key. Run "voight login", or set VOIGHT_API_KEY to a key from dashboard.voight.xyz/router/keys.')
+    if (!interactive(d)) throw new UsageError('No Voight key. Run "voight login", or set VOIGHT_API_KEY to a key from dashboard.voight.xyz/gateway/keys.')
     key = { key: await signIn(d, base), source: 'file' }
   }
 
@@ -114,7 +114,7 @@ async function run(cmd: Extract<Command, { name: 'run' }>, d: Deps): Promise<num
   ])
   if ('checkedAt' in update && update.checkedAt) writeState(d.configDir, { updateCheckedAt: update.checkedAt, latestVersion: update.latest })
   if (!keyWorks) {
-    if (key.source === 'env') throw new UsageError('The gateway refused VOIGHT_API_KEY. Check the key in dashboard.voight.xyz/router/keys.')
+    if (key.source === 'env') throw new UsageError('The gateway refused VOIGHT_API_KEY. Check the key in dashboard.voight.xyz/gateway/keys.')
     if (!interactive(d)) throw new UsageError('This computer\'s Voight key no longer works. Run "voight login".')
     d.stderr.write(`${s.warn('This computer\'s Voight key no longer works.')} Signing in again.\n`)
     key = { key: await signIn(d, base), source: 'file' }
@@ -178,7 +178,7 @@ function logout(d: Deps): number {
     d.stderr.write('This computer has no stored key.\n')
     return 0
   }
-  d.stderr.write(`${s.ok('Signed out.')} The key is gone from this computer. To disable it everywhere, revoke it in dashboard.voight.xyz/router/keys.\n`)
+  d.stderr.write(`${s.ok('Signed out.')} The key is gone from this computer. To disable it everywhere, revoke it in dashboard.voight.xyz/gateway/keys.\n`)
   return 0
 }
 
@@ -249,5 +249,5 @@ Anything after the tool name goes to the tool:
   voight run codex exec "fix the failing test"
 
 Nothing is written to the tools' own settings: Voight applies to that session only.
-On a server without a browser, set VOIGHT_API_KEY to a key from dashboard.voight.xyz/router/keys.
+On a server without a browser, set VOIGHT_API_KEY to a key from dashboard.voight.xyz/gateway/keys.
 `

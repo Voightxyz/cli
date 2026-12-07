@@ -279,7 +279,7 @@ test('login stores the key privately; logout removes it', async () => {
   assert.deepEqual(readKey(h.dir, {}), { key: 'vk_from_browser', source: 'file' })
   assert.equal(await main(['logout'], h.deps), 0)
   assert.equal(readKey(h.dir, {}), null)
-  assert.match(h.err(), /revoke it in dashboard\.voight\.xyz\/router\/keys/)
+  assert.match(h.err(), /revoke it in dashboard\.voight\.xyz\/gateway\/keys/)
 })
 
 test('help and version', async () => {
