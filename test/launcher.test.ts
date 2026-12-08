@@ -441,6 +441,12 @@ test('login stores the key privately; logout removes it', async () => {
   assert.match(h.err(), /revoke it in dashboard\.voight\.xyz\/gateway\/keys/)
 })
 
+test('update through main: a Homebrew copy is pointed to brew', async () => {
+  const h = harness({ isBinary: () => true, execPath: '/opt/homebrew/Cellar/voight/0.1.3/bin/voight' })
+  assert.equal(await main(['update'], h.deps), 1)
+  assert.match(h.err(), /brew upgrade voight/)
+})
+
 test('help and version', async () => {
   const h = harness()
   assert.equal(await main([], h.deps), 0)

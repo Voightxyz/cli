@@ -9,7 +9,7 @@ import { checkKey, contextLabel, DEFAULT_GATEWAY, fetchModels, gatewayUrl, Gatew
 import { browserLogin, type LoginContext } from './login.js'
 import { childEnv, findTool, installCommand, planLaunch, TOOLS, VERSION_SENSITIVE, type Tool } from './tools.js'
 import { Cancelled, select, style, type Choice } from './ui.js'
-import { checkForUpdate, isInstalledBinary, selfUpdate } from './update.js'
+import { checkForUpdate, isInstalledBinary, selfUpdate, updateCommand } from './update.js'
 import { VERSION } from './version.js'
 import { findExecutable } from './which.js'
 import { cmdInvocation, needsCmd } from './winspawn.js'
@@ -30,6 +30,8 @@ export type Deps = {
   platform: NodeJS.Platform
   /** What `<tool> --version` prints, or null. */
   toolVersion: (path: string) => Promise<string | null>
+  /** This binary's path (Homebrew installs are updated with brew). */
+  execPath: string
 }
 
 export function defaultDeps(): Deps {
@@ -47,6 +49,7 @@ export function defaultDeps(): Deps {
     now: Date.now,
     platform: process.platform,
     toolVersion: readToolVersion,
+    execPath: process.execPath,
   }
 }
 
@@ -69,7 +72,7 @@ export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<nu
       case 'logout':
         return logout(d)
       case 'update':
-        return await selfUpdate({ env: d.env, fetch: d.fetch, out: d.stderr, version: VERSION, isBinary: d.isBinary(), platform: d.platform })
+        return await selfUpdate({ env: d.env, fetch: d.fetch, out: d.stderr, version: VERSION, isBinary: d.isBinary(), platform: d.platform, execPath: d.execPath })
       case 'run':
         return await run(cmd, d)
     }
@@ -130,7 +133,7 @@ async function run(cmd: Extract<Command, { name: 'run' }>, d: Deps): Promise<num
   const toolVersion = VERSION_SENSITIVE.includes(tool.id) ? await d.toolVersion(path) : null
   const sessionDir = join(tmpdir(), `voight-${randomUUID()}`)
   const plan = planLaunch(tool.id, { base, key: key.key, model, args: cmd.toolArgs, toolVersion, sessionDir, env: d.env, platform: d.platform, home: homedir() })
-  if (update.newer) d.stderr.write(`${s.dim(`voight ${update.newer} is available: run voight update`)}\n`)
+  if (update.newer) d.stderr.write(`${s.dim(`voight ${update.newer} is available: run ${updateCommand(d.execPath)}`)}\n`)
   const where = base === DEFAULT_GATEWAY ? 'Voight' : base
   d.stderr.write(`${s.dim(`Opening ${tool.name} with ${model.name} on ${where}`)}\n`)
   const files = Object.entries(plan.files ?? {})
