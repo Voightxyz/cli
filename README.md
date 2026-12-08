@@ -33,9 +33,12 @@ voight run
 | Claude Code | Environment variables (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, the model variables) |
 | Codex | `-c` overrides for a `voight` provider, with the key in `VOIGHT_API_KEY` |
 | Crush | A session `crushrc` that runs your global one first, then adds a `voight` provider on both model slots, with the key in `VOIGHT_API_KEY`. Crush keeps its state in the same private folder for the session, so a model picked there never stays in your own |
+| Goose | Its own variables (`GOOSE_PROVIDER`, `GOOSE_MODEL`, `OPENAI_HOST`, the key in `OPENAI_API_KEY`), which win over its `config.yaml` and keyring; subagents on the same model |
+| Oh My Pi | The same session extension as Pi (`-e`), with every role (default, smol, slow, plan) on the chosen model and no first-run setup screen |
 | OpenCode | Inline config in `OPENCODE_CONFIG_CONTENT`, with the key in `VOIGHT_API_KEY`. OpenCode 2 also gets `--standalone`, so its background service never keeps Voight's settings after the session |
+| Pi | A session extension loaded with `-e` registers a `voight` provider, with the key read from `VOIGHT_API_KEY`; `~/.pi` is not touched |
 
-Open one directly with `voight run codex` (or `aider`, `claude`, `crush`, `opencode`). Anything after the tool name goes to the tool:
+Open one directly with `voight run codex` (or `aider`, `claude`, `crush`, `goose`, `omp`, `opencode`, `pi`). Anything after the tool name goes to the tool:
 
 ```bash
 voight run codex exec "fix the failing test"
@@ -56,9 +59,9 @@ Options for `run`: `--model <id>` skips the model menu, `--url <gateway>` uses a
 
 ## What it does not do
 
-- **It never edits a tool's own settings** (`~/.claude`, `~/.codex`, `opencode.json`, `~/.config/crush`, `.aider.conf.yml`). Close the tool and it is exactly as before. The files Aider and Crush need live in a private folder that is deleted when the session ends, and never hold the key.
+- **It never edits a tool's own settings** (`~/.claude`, `~/.codex`, `opencode.json`, `~/.config/crush`, `.aider.conf.yml`, `~/.config/goose`, `~/.pi`, `~/.omp`). Close the tool and it is exactly as before. The files a tool needs for the session (Aider, Crush, Pi, Oh My Pi) live in a private folder that is deleted when the session ends, and never hold the key.
 - **It never shows the key**, never puts it in a URL or your shell history, and passes it only to the tool it opens.
-- **It never sends a key you already have** to Voight: Claude Code gets an empty `ANTHROPIC_API_KEY` for the session, and Aider's `OPENAI_API_KEY` is the Voight key (an inherited `OPENAI_BASE_URL` is dropped, so the Voight key cannot go elsewhere either).
+- **It never sends a key you already have** to Voight: Claude Code gets an empty `ANTHROPIC_API_KEY` for the session, and the `OPENAI_API_KEY` that Aider and Goose see is the Voight key (an inherited `OPENAI_BASE_URL` is dropped, so the Voight key cannot go elsewhere either).
 - **No telemetry.** The only requests are to the gateway (models and your key's status) and, once a day, to GitHub to see if a newer voight exists.
 
 The key lives in `~/.config/voight/credentials.json` (`%APPDATA%\voight\credentials.json` on Windows), readable only by your user.

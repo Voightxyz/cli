@@ -9,7 +9,7 @@ import type { Model } from './gateway.js'
  * edit to the tool's own config, and the key is never written to a file.
  */
 
-export type ToolId = 'aider' | 'claude' | 'codex' | 'crush' | 'opencode'
+export type ToolId = 'aider' | 'claude' | 'codex' | 'crush' | 'goose' | 'omp' | 'opencode' | 'pi'
 
 export type Tool = {
   id: ToolId
@@ -51,11 +51,35 @@ export const TOOLS: readonly Tool[] = [
     aliases: ['crush-cli'],
   },
   {
+    id: 'goose',
+    name: 'Goose',
+    command: 'goose',
+    install: {
+      unix: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash',
+      windows: "$env:CONFIGURE='false'; irm https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 | iex",
+    },
+    aliases: ['goose-cli'],
+  },
+  {
+    id: 'omp',
+    name: 'Oh My Pi',
+    command: 'omp',
+    install: { unix: 'curl -fsSL https://omp.sh/install | sh', windows: 'irm https://omp.sh/install.ps1 | iex' },
+    aliases: ['oh-my-pi', 'ohmypi'],
+  },
+  {
     id: 'opencode',
     name: 'OpenCode',
     command: 'opencode',
     install: { unix: 'curl -fsSL https://opencode.ai/v2/install | bash', windows: 'npm install -g @opencode/cli' },
     aliases: ['open-code'],
+  },
+  {
+    id: 'pi',
+    name: 'Pi',
+    command: 'pi',
+    install: { unix: 'curl -fsSL https://pi.dev/install.sh | sh', windows: 'irm https://pi.dev/install.ps1 | iex' },
+    aliases: ['pi-coding-agent'],
   },
 ]
 
@@ -116,9 +140,82 @@ export function planLaunch(tool: ToolId, ctx: LaunchContext): LaunchPlan {
       return planCodex(ctx)
     case 'crush':
       return planCrush(ctx)
+    case 'goose':
+      return planGoose(ctx)
+    case 'omp':
+      return planPiFamily(ctx, 'omp')
     case 'opencode':
       return planOpenCode(ctx)
+    case 'pi':
+      return planPiFamily(ctx, 'pi')
   }
+}
+
+function planGoose({ base, key, model, args }: LaunchContext): LaunchPlan {
+  // Goose reads its settings from the environment first, over its config.yaml and the keyring.
+  const env: Record<string, string> = {
+    GOOSE_PROVIDER: 'openai',
+    GOOSE_MODEL: model.id,
+    // The OpenAI provider pointed at the gateway: the origin, and the path it serves.
+    OPENAI_HOST: base,
+    OPENAI_BASE_PATH: 'v1/chat/completions',
+    // Replacing it also keeps an OpenAI key the user already has from ever reaching Voight.
+    OPENAI_API_KEY: key,
+    // Subagents on the same model, through the gateway too.
+    GOOSE_SUBAGENT_PROVIDER: 'openai',
+    GOOSE_SUBAGENT_MODEL: model.id,
+  }
+  if (model.contextLength) env.GOOSE_CONTEXT_LIMIT = String(model.contextLength)
+  // Inherited settings that would win over the ones above, or travel to Voight with each request.
+  const unset = ['GOOSE_PROVIDER__TYPE', 'GOOSE_PROVIDER__HOST', 'GOOSE_PROVIDER__API_KEY', 'OPENAI_ORGANIZATION', 'OPENAI_PROJECT', 'OPENAI_CUSTOM_HEADERS']
+  return { args: [...args], env, unset }
+}
+
+/**
+ * Pi and Oh My Pi (a fork of Pi) take an extension for one process with -e: it registers a
+ * `voight` provider, so ~/.pi and ~/.omp (settings, sessions, models.json) are left alone.
+ */
+function planPiFamily(ctx: LaunchContext, tool: 'pi' | 'omp'): LaunchPlan {
+  const { base, key, model, args } = ctx
+  const entry: Record<string, unknown> = {
+    id: model.id,
+    name: model.name,
+    // The gateway lists no reasoning parameters: none are sent.
+    reasoning: false,
+    input: ['text'],
+    // Per million tokens, as both tools count.
+    cost: { input: model.inputPerM ?? 0, output: model.outputPerM ?? 0, cacheRead: 0, cacheWrite: 0 },
+  }
+  if (tool === 'pi') entry.type = 'chat'
+  if (model.contextLength) entry.contextWindow = model.contextLength
+  if (model.maxOutput) entry.maxTokens = model.maxOutput
+  const provider = {
+    name: 'Voight',
+    baseUrl: `${base}/v1`,
+    // Read from the environment when the provider is used: the file only names the variable.
+    // Pi takes "$NAME"; Oh My Pi takes the bare variable name.
+    apiKey: tool === 'pi' ? `$${KEY_VAR}` : KEY_VAR,
+    api: 'openai-completions',
+    models: [entry],
+  }
+  // Oh My Pi otherwise fingerprints an unknown server with requests to engine-specific routes
+  // (/live, /version, …); the gateway speaks OpenRouter's API, so it follows those request rules.
+  if (tool === 'omp') Object.assign(provider, { type: 'openrouter' })
+  const source = [
+    '// One Voight session. voight deletes this file when the session ends.',
+    `export default function (pi: { registerProvider: (name: string, config: unknown) => void }) {`,
+    `  pi.registerProvider('voight', ${JSON.stringify(provider, null, 2).replace(/\n/g, '\n  ')})`,
+    '}',
+    '',
+  ].join('\n')
+  const extension = sessionPath(ctx, `voight-${tool}.ts`)
+  const ref = `voight/${model.id}`
+  if (tool === 'pi') {
+    return { args: ['-e', extension, '--provider', 'voight', '--model', model.id, ...args], env: { [KEY_VAR]: key }, unset: [], files: { [`voight-${tool}.ts`]: source } }
+  }
+  // Every Oh My Pi role on the chosen model, and no first-run setup screen: the session is already set.
+  const env = { [KEY_VAR]: key, PI_SMOL_MODEL: ref, PI_SLOW_MODEL: ref, PI_PLAN_MODEL: ref, OMP_SKIP_SETUP: '1' }
+  return { args: ['-e', extension, '--model', ref, ...args], env, unset: [], files: { [`voight-${tool}.ts`]: source } }
 }
 
 function sessionPath(ctx: LaunchContext, relative: string): string {

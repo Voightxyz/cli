@@ -227,6 +227,59 @@ test('Crush: where the global crushrc lives, on every platform; names with quote
   assert.match(odd, /--name 'It'\\''s 27B'/)
 })
 
+test('Goose: its own variables from the environment (over config.yaml and the keyring), subagents on the same model', () => {
+  const plan = planLaunch('goose', session)
+  assert.deepEqual(plan.args, ['--resume'])
+  assert.equal(plan.files, undefined)
+  assert.equal(plan.env.GOOSE_PROVIDER, 'openai')
+  assert.equal(plan.env.GOOSE_MODEL, 'qwen/qwen3.8-27b')
+  assert.equal(plan.env.OPENAI_HOST, 'https://gateway.voight.xyz')
+  assert.equal(plan.env.OPENAI_BASE_PATH, 'v1/chat/completions')
+  assert.equal(plan.env.OPENAI_API_KEY, 'vk_test')
+  assert.equal(plan.env.GOOSE_CONTEXT_LIMIT, '131072')
+  assert.equal(plan.env.GOOSE_SUBAGENT_PROVIDER, 'openai')
+  assert.equal(plan.env.GOOSE_SUBAGENT_MODEL, 'qwen/qwen3.8-27b')
+  const env = childEnv({ OPENAI_API_KEY: 'sk-real', GOOSE_PROVIDER__HOST: 'https://elsewhere', OPENAI_ORGANIZATION: 'org-1', OPENAI_CUSTOM_HEADERS: 'X=1', HOME: '/h' }, plan)
+  assert.equal(env.OPENAI_API_KEY, 'vk_test')
+  assert.equal(env.GOOSE_PROVIDER__HOST, undefined)
+  assert.equal(env.OPENAI_ORGANIZATION, undefined)
+  assert.equal(env.OPENAI_CUSTOM_HEADERS, undefined)
+})
+
+/** The provider object a Pi or Oh My Pi session extension registers. */
+function registered(source: string): { name: string; config: Record<string, any> } {
+  const m = /pi\.registerProvider\('([^']+)', ([\s\S]*)\)\n\}\n$/.exec(source)
+  assert.ok(m, source)
+  return { name: m[1]!, config: JSON.parse(m[2]!) }
+}
+
+test('Pi: a session extension (-e) registers Voight, ~/.pi untouched, the key read from the environment', () => {
+  const plan = planLaunch('pi', session)
+  assert.deepEqual(plan.args, ['-e', '/tmp/voight-s1/voight-pi.ts', '--provider', 'voight', '--model', 'qwen/qwen3.8-27b', '--resume'])
+  assert.equal(plan.env.VOIGHT_API_KEY, 'vk_test')
+  const { name, config } = registered(plan.files!['voight-pi.ts']!)
+  assert.equal(name, 'voight')
+  assert.equal(config.baseUrl, 'https://gateway.voight.xyz/v1')
+  assert.equal(config.api, 'openai-completions')
+  assert.equal(config.apiKey, '$VOIGHT_API_KEY')
+  assert.deepEqual(config.models, [
+    { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', reasoning: false, input: ['text'], cost: { input: 0.2, output: 2, cacheRead: 0, cacheWrite: 0 }, type: 'chat', contextWindow: 131072, maxTokens: 16384 },
+  ])
+})
+
+test('Oh My Pi: the same extension, every role on the model, no setup screen, no server fingerprinting', () => {
+  const plan = planLaunch('omp', session)
+  assert.deepEqual(plan.args, ['-e', '/tmp/voight-s1/voight-omp.ts', '--model', 'voight/qwen/qwen3.8-27b', '--resume'])
+  for (const role of ['PI_SMOL_MODEL', 'PI_SLOW_MODEL', 'PI_PLAN_MODEL']) assert.equal(plan.env[role], 'voight/qwen/qwen3.8-27b', role)
+  assert.equal(plan.env.OMP_SKIP_SETUP, '1')
+  const { config } = registered(plan.files!['voight-omp.ts']!)
+  // Oh My Pi reads a bare variable name; a declared type skips probing /live, /version, … on the gateway.
+  assert.equal(config.apiKey, 'VOIGHT_API_KEY')
+  assert.equal(config.type, 'openrouter')
+  assert.equal(config.models[0].type, undefined)
+  assert.equal(config.models[0].contextWindow, 131072)
+})
+
 test('the key is never written to a session file, by any tool', () => {
   for (const t of TOOLS) {
     const plan = planLaunch(t.id, { ...session, key: 'vk_secret_never_on_disk' })
@@ -305,13 +358,13 @@ test('run: opens the tool with Voight for this session and remembers the model',
 })
 
 test('run: session files exist while the tool runs, only for this user, and are gone when it exits', async () => {
-  for (const tool of ['aider', 'crush'] as const) {
+  for (const tool of ['aider', 'crush', 'omp', 'pi'] as const) {
     let seen: { path: string; content: string; mode: number; dirMode: number } | null = null
     const h = harness({
       env: { VOIGHT_API_KEY: 'vk_env' },
-      spawn: async (_command, _args, env) => {
-        const path = tool === 'aider' ? env.AIDER_MODEL_METADATA_FILE! : join(env.CRUSH_GLOBAL_CONFIG!, 'crushrc')
-        const sessionDir = tool === 'aider' ? dirname(path) : dirname(dirname(path))
+      spawn: async (_command, args, env) => {
+        const path = tool === 'aider' ? env.AIDER_MODEL_METADATA_FILE! : tool === 'crush' ? join(env.CRUSH_GLOBAL_CONFIG!, 'crushrc') : args[1]!
+        const sessionDir = tool === 'crush' ? dirname(dirname(path)) : dirname(path)
         seen = { path: sessionDir, content: readFileSync(path, 'utf8'), mode: statSync(path).mode & 0o777, dirMode: statSync(sessionDir).mode & 0o777 }
         return 3
       },
