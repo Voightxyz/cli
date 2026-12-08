@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isSea } from 'node:sea'
 import type { Env } from './config.js'
@@ -97,6 +97,12 @@ export async function selfUpdate(d: UpdateDeps): Promise<number> {
     d.out.write(`This copy of voight runs on Node, not as the installed binary. Update it the way you installed it, or install the binary with:\n  ${platform === 'win32' ? INSTALL_HINT.windows : INSTALL_HINT.unix}\n`)
     return 1
   }
+  const target = d.execPath ?? process.execPath
+  // Homebrew owns its copy: replacing the file inside the Cellar would leave brew with the wrong version.
+  if (installedByHomebrew(target)) {
+    d.out.write('This voight was installed with Homebrew. Update it with:\n  brew upgrade voight\n')
+    return 1
+  }
   const latest = d.env.VOIGHT_VERSION?.replace(/^v/, '') || (await latestVersion(d.fetch))
   if (latest === undefined) {
     d.out.write('Could not check for a new version (GitHub did not answer). Try again in a minute.\n')
@@ -116,7 +122,6 @@ export async function selfUpdate(d: UpdateDeps): Promise<number> {
     return 1
   }
   const base = `${d.env.VOIGHT_DOWNLOAD_URL || DOWNLOADS}/v${latest}`
-  const target = d.execPath ?? process.execPath
   // Work next to the binary so the final rename stays on one filesystem.
   const work = mkdtempSync(join(dirname(target), '.voight-update-'))
   try {
@@ -191,6 +196,22 @@ export async function checkForUpdate(opts: { version: string; lastCheck?: number
     }
   }
   return { newer: latest && isNewer(latest, opts.version) ? latest : null, ...(checkedAt ? { checkedAt, latest: latest! } : {}) }
+}
+
+/** True when this binary is Homebrew's (`brew install voightxyz/tap/voight` puts it in Cellar/voight/<version>/bin). */
+export function installedByHomebrew(execPath: string = process.execPath): boolean {
+  let path = execPath
+  try {
+    path = realpathSync(execPath)
+  } catch {
+    // Not on disk (tests) or unreadable: judge by the path as given.
+  }
+  return /[\\/]Cellar[\\/]voight[\\/]/.test(path)
+}
+
+/** The command that updates this copy. */
+export function updateCommand(execPath: string = process.execPath): string {
+  return installedByHomebrew(execPath) ? 'brew upgrade voight' : 'voight update'
 }
 
 export function isInstalledBinary(): boolean {

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
-import { assetName, checkForUpdate, checksumFor, isNewer, latestFromReleases, selfUpdate } from '../src/update.js'
+import { assetName, checkForUpdate, checksumFor, installedByHomebrew, isNewer, latestFromReleases, selfUpdate, updateCommand } from '../src/update.js'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'voight-up-'))
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
@@ -152,6 +152,25 @@ test('voight update: up to date, and not the binary', async () => {
   const o2 = out()
   assert.equal(await selfUpdate({ env: {}, fetch: releasesFetch(RELEASES), out: o2.stream, version: '0.1.0', isBinary: false }), 1)
   assert.match(o2.text(), /voight\.xyz\/install/)
+})
+
+test('Homebrew installs: voight update leaves the Cellar alone and points to brew', async () => {
+  const cellar = '/opt/homebrew/Cellar/voight/0.1.3/bin/voight'
+  assert.equal(installedByHomebrew(cellar), true)
+  assert.equal(installedByHomebrew('/home/linuxbrew/.linuxbrew/Cellar/voight/0.1.3/bin/voight'), true)
+  assert.equal(installedByHomebrew('/Users/me/.local/bin/voight'), false)
+  assert.equal(installedByHomebrew('/opt/homebrew/Cellar/voightish/1.0/bin/voight'), false)
+  assert.equal(updateCommand(cellar), 'brew upgrade voight')
+  assert.equal(updateCommand('/Users/me/.local/bin/voight'), 'voight update')
+  let asked = false
+  const o = out()
+  const fetchSpy = (async () => {
+    asked = true
+    return new Response('[]')
+  }) as typeof fetch
+  assert.equal(await selfUpdate({ env: {}, fetch: fetchSpy, out: o.stream, version: '0.1.0', isBinary: true, execPath: cellar }), 1)
+  assert.match(o.text(), /installed with Homebrew[\s\S]*brew upgrade voight/)
+  assert.equal(asked, false, 'nothing is downloaded')
 })
 
 // ── install.sh against a fake release ───────────────────────────────────

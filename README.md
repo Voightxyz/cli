@@ -8,6 +8,12 @@ macOS and Linux:
 curl -fsSL https://voight.xyz/install | sh
 ```
 
+Homebrew (macOS and Linux):
+
+```bash
+brew install voightxyz/tap/voight
+```
+
 Windows (PowerShell):
 
 ```powershell
@@ -51,7 +57,7 @@ voight run              choose a tool and a model, then open it
 voight run <tool>       open a tool directly
 voight login            sign in with your Voight account
 voight logout           remove this computer's key
-voight update           install the latest version
+voight update           install the latest version (Homebrew: brew upgrade voight)
 voight --version
 ```
 
