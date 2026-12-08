@@ -2,10 +2,11 @@
 //
 //   1. install.ps1 through `irm … | iex`, in PowerShell 7 and Windows PowerShell 5.1,
 //      from a fake release; the user PATH is updated; a tampered archive is refused.
-//   2. The installed voight.exe opens Codex, OpenCode and Claude Code (npm .cmd shims)
-//      against the real gateway engine, which forwards to a fake upstream. A message with
-//      quotes, & and % must reach the gateway intact (cmd.exe escaping), with the right
-//      model and key.
+//   2. The installed voight.exe opens Aider, Claude Code, Codex, Crush and OpenCode (npm
+//      .cmd shims, and Aider's .exe) against the real gateway engine, which forwards to a
+//      fake upstream. A message with quotes, & and % must reach the gateway intact (cmd.exe
+//      escaping), with the right model and key. An OPENAI_BASE_URL in the environment
+//      (a trap on 4999) must never receive a call.
 //
 // No real keys: the token is random and only lives in this run.
 //
@@ -13,7 +14,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -33,7 +34,9 @@ const check = (ok, what) => {
 }
 const listen = (server, port) => new Promise((r) => server.listen(port, '127.0.0.1', r))
 
-// ── fake upstream (4001) and the logging front (4100) ───────────────────
+// ── a trap (4999), fake upstream (4001) and the logging front (4100) ────
+const trap = []
+await listen(createServer((req, res) => { trap.push(req.url); res.writeHead(500); res.end() }), 4999)
 const hits = []
 await listen(
   createServer((req, res) => {
@@ -157,9 +160,11 @@ check(bad.status !== 0 && !existsSync(join(badDir, 'voight.exe')) && /checksum m
 
 // 2. The tools, through the installed voight.exe.
 const tools = [
-  { id: 'codex', args: ['exec', '--skip-git-repo-check', MESSAGE], path: '/v1/responses' },
-  { id: 'opencode', args: ['run', MESSAGE], path: '/v1/chat/completions' },
+  { id: 'aider', args: ['--message', MESSAGE, '--no-git', '--yes-always', '--no-check-update', '--no-analytics'], path: '/v1/chat/completions' },
   { id: 'claude', args: ['-p', MESSAGE], path: '/v1/messages' },
+  { id: 'codex', args: ['exec', '--skip-git-repo-check', MESSAGE], path: '/v1/responses' },
+  { id: 'crush', args: ['run', MESSAGE], path: '/v1/chat/completions' },
+  { id: 'opencode', args: ['run', MESSAGE], path: '/v1/chat/completions' },
 ]
 const escaped = JSON.stringify(MESSAGE).slice(1, -1)
 for (const t of tools) {
@@ -167,7 +172,7 @@ for (const t of tools) {
   const before = hits.length
   const r = await run(voight, ['run', t.id, ...t.args], {
     cwd: work,
-    env: { ...process.env, VOIGHT_API_KEY: TOKEN, VOIGHT_GATEWAY_URL: 'http://127.0.0.1:4100', ANTHROPIC_API_KEY: 'sk-ant-should-never-leave' },
+    env: { ...process.env, VOIGHT_API_KEY: TOKEN, VOIGHT_GATEWAY_URL: 'http://127.0.0.1:4100', ANTHROPIC_API_KEY: 'sk-ant-should-never-leave', OPENAI_API_KEY: 'sk-openai-should-never-leave', OPENAI_BASE_URL: 'http://127.0.0.1:4999/v1' },
     timeout: 240_000,
   })
   const mine = hits.slice(before).filter((h) => h.path?.startsWith(t.path))
@@ -175,7 +180,10 @@ for (const t of tools) {
   check(mine.length > 0 && mine.every((h) => h.model === MODEL && h.authOk), `${t.id}: sends the chosen model and the Voight key (${mine.length} calls)`)
   check(mine.some((h) => h.body.includes(escaped)), `${t.id}: the message with quotes, & and % arrives intact`)
   check(hits.slice(before).every((h) => !String(h.xApiKey ?? '').startsWith('sk-ant')), `${t.id}: an Anthropic key in the environment never reaches the gateway`)
+  check(trap.length === 0, `${t.id}: nothing goes to an inherited OPENAI_BASE_URL`)
 }
+const leftovers = readdirSync(tmpdir()).filter((n) => /^voight-[0-9a-f]{8}-/.test(n))
+check(leftovers.length === 0, `no session folder is left behind (${leftovers.join(', ') || 'none'})`)
 
 engine.kill()
 console.log(failures.length ? `\n${failures.length} check(s) failed` : '\nAll Windows checks passed')

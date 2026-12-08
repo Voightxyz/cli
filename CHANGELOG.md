@@ -2,6 +2,14 @@
 
 The voight launcher. Releases are tagged `v<version>`.
 
+## 0.1.2
+
+### Added
+
+- Aider: `voight run aider`. Its own `AIDER_*` variables point it at Voight with the chosen model in every slot, and a model file gives it the real context window and prices. An inherited `OPENAI_BASE_URL` is dropped so the Voight key cannot go anywhere else.
+- Crush: `voight run crush`. A session `crushrc` runs your global one first, then adds Voight on both model slots. Crush keeps its state apart for the session, and runs without a shared background server.
+- Files a tool needs for the session go in a private folder (0700, files 0600) that is deleted when the tool exits. They never hold the key.
+
 ## 0.1.1
 
 ### Changed

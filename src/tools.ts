@@ -1,12 +1,15 @@
+import { posix, win32 } from 'node:path'
 import type { Model } from './gateway.js'
 
 /**
  * The coding agents the launcher can open, in alphabetical order, none ahead
  * of another. Each one gets Voight for this session only: environment
- * variables and command-line overrides, never an edit to its own config.
+ * variables, command-line overrides and, where a tool only reads files, a
+ * file in a private folder that is deleted when the session ends. Never an
+ * edit to the tool's own config, and the key is never written to a file.
  */
 
-export type ToolId = 'claude' | 'codex' | 'opencode'
+export type ToolId = 'aider' | 'claude' | 'codex' | 'crush' | 'opencode'
 
 export type Tool = {
   id: ToolId
@@ -20,6 +23,13 @@ export type Tool = {
 
 export const TOOLS: readonly Tool[] = [
   {
+    id: 'aider',
+    name: 'Aider',
+    command: 'aider',
+    install: { unix: 'curl -LsSf https://aider.chat/install.sh | sh', windows: 'irm https://aider.chat/install.ps1 | iex' },
+    aliases: ['aider-chat'],
+  },
+  {
     id: 'claude',
     name: 'Claude Code',
     command: 'claude',
@@ -32,6 +42,13 @@ export const TOOLS: readonly Tool[] = [
     command: 'codex',
     install: { unix: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', windows: 'irm https://chatgpt.com/codex/install.ps1 | iex' },
     aliases: ['codex-cli'],
+  },
+  {
+    id: 'crush',
+    name: 'Crush',
+    command: 'crush',
+    install: { unix: 'npm install -g @charmland/crush', windows: 'npm install -g @charmland/crush' },
+    aliases: ['crush-cli'],
   },
   {
     id: 'opencode',
@@ -68,6 +85,12 @@ export type LaunchContext = {
   args: string[]
   /** What `<tool> --version` printed, for tools in VERSION_SENSITIVE. */
   toolVersion?: string | null
+  /** A private folder for this session's files (see LaunchPlan.files). Required by the tools that use one. */
+  sessionDir?: string
+  /** The launcher's environment, platform and home: where the user's own tool config lives. */
+  env?: Record<string, string | undefined>
+  platform?: NodeJS.Platform
+  home?: string
 }
 
 export type LaunchPlan = {
@@ -76,6 +99,8 @@ export type LaunchPlan = {
   env: Record<string, string>
   /** Inherited variables removed from the tool's process. */
   unset: string[]
+  /** Files to write in sessionDir (relative path → content) before the tool starts; the folder is removed when it exits. Never holds the key. */
+  files?: Record<string, string>
 }
 
 /** The variable that carries the Voight key into the tool's process. */
@@ -83,13 +108,110 @@ export const KEY_VAR = 'VOIGHT_API_KEY'
 
 export function planLaunch(tool: ToolId, ctx: LaunchContext): LaunchPlan {
   switch (tool) {
+    case 'aider':
+      return planAider(ctx)
     case 'claude':
       return planClaude(ctx)
     case 'codex':
       return planCodex(ctx)
+    case 'crush':
+      return planCrush(ctx)
     case 'opencode':
       return planOpenCode(ctx)
   }
+}
+
+function sessionPath(ctx: LaunchContext, relative: string): string {
+  if (!ctx.sessionDir) throw new Error('this tool needs a session folder')
+  return (ctx.platform === 'win32' ? win32 : posix).join(ctx.sessionDir, relative)
+}
+
+function planAider(ctx: LaunchContext): LaunchPlan {
+  const { base, key, model, args } = ctx
+  // `openai/` tells Aider (through LiteLLM) to speak the OpenAI API; LiteLLM drops it and sends the model id as is.
+  const name = `openai/${model.id}`
+  const env: Record<string, string> = {
+    // Aider's own options, read from the environment: they also win over a .env file in the project.
+    AIDER_OPENAI_API_BASE: `${base}/v1`,
+    AIDER_OPENAI_API_KEY: key,
+    AIDER_MODEL: name,
+    // Commit messages, summaries and architect edits on the same model, so nothing asks for one the gateway does not serve.
+    AIDER_WEAK_MODEL: name,
+    AIDER_EDITOR_MODEL: name,
+    // What LiteLLM reads. Replacing them also keeps an OpenAI key the user already has from ever reaching Voight.
+    OPENAI_API_BASE: `${base}/v1`,
+    OPENAI_API_KEY: key,
+  }
+  const files: Record<string, string> = {}
+  // Aider knows nothing about models outside its list: give it the real window and prices.
+  if (model.contextLength) {
+    const meta: Record<string, string | number> = { max_input_tokens: model.contextLength, litellm_provider: 'openai', mode: 'chat' }
+    if (model.maxOutput) {
+      meta.max_output_tokens = model.maxOutput
+      meta.max_tokens = model.maxOutput
+    }
+    if (model.inputPerM !== undefined) meta.input_cost_per_token = model.inputPerM / 1e6
+    if (model.outputPerM !== undefined) meta.output_cost_per_token = model.outputPerM / 1e6
+    files['aider.model.metadata.json'] = JSON.stringify({ [name]: meta }, null, 2) + '\n'
+    env.AIDER_MODEL_METADATA_FILE = sessionPath(ctx, 'aider.model.metadata.json')
+  }
+  // LiteLLM prefers OPENAI_BASE_URL over OPENAI_API_BASE: an inherited one would send the Voight key elsewhere.
+  return { args: [...args], env, unset: ['OPENAI_BASE_URL', 'OPENAI_API_TYPE'], files }
+}
+
+/** Where Crush reads the user's global crushrc: CRUSH_GLOBAL_CONFIG, else XDG_CONFIG_HOME/crush, else ~/.config/crush. */
+export function crushConfigDir(env: Record<string, string | undefined>, platform: NodeJS.Platform, home: string): string {
+  const p = platform === 'win32' ? win32 : posix
+  if (env.CRUSH_GLOBAL_CONFIG) return env.CRUSH_GLOBAL_CONFIG
+  if (env.XDG_CONFIG_HOME) return p.join(env.XDG_CONFIG_HOME, 'crush')
+  return p.join(platform === 'win32' ? env.USERPROFILE || home : home, '.config', 'crush')
+}
+
+function planCrush(ctx: LaunchContext): LaunchPlan {
+  const { base, key, model, args } = ctx
+  const platform = ctx.platform ?? process.platform
+  // Crush's crushrc is Bash run by Crush's own interpreter, on Windows too, where forward slashes work.
+  const path = (p: string) => (platform === 'win32' ? p.replace(/\\/g, '/') : p)
+  const own = path(crushConfigDir(ctx.env ?? {}, platform, ctx.home ?? ''))
+  const ref = `voight/${model.id}`
+  const add = [`model add ${sh(ref)} --name ${sh(model.name)}`]
+  if (model.contextLength) add.push(`--context-window ${model.contextLength}`)
+  if (model.maxOutput) add.push(`--default-max-tokens ${model.maxOutput}`)
+  if (model.inputPerM !== undefined) add.push(`--price-input ${model.inputPerM}`)
+  if (model.outputPerM !== undefined) add.push(`--price-output ${model.outputPerM}`)
+  const rc = [
+    '# One Voight session. voight deletes this file when the session ends.',
+    '# The global crushrc first, run from its own folder as Crush runs it, so nothing of yours is lost.',
+    `if [ -f ${sh(`${own}/crushrc`)} ]; then`,
+    '  __voight_dir=$PWD',
+    `  cd ${sh(own)} && source ./crushrc`,
+    '  cd "$__voight_dir"',
+    'fi',
+    // The key stays in the environment: this file only names the variable.
+    `provider add voight --type completions --name Voight --base-url ${sh(`${base}/v1`)} --api-key "$${KEY_VAR}"`,
+    add.join(' '),
+    // Background jobs (session titles, summaries) use the small slot: the same model, through the gateway.
+    `model large ${sh(ref)}`,
+    `model small ${sh(ref)}`,
+    '',
+  ].join('\n')
+  // For this session only, Crush reads its global config from the session folder (a crushrc in the project
+  // still applies) and keeps its state there too. The saved model choice in the user's own state would win
+  // over `model large`, and a model picked during the session must not stay behind in it.
+  // CRUSH_CLIENT_SERVER=0 wins over the config: no shared background server that outlives the session or
+  // was started earlier with other settings (the same reason OpenCode 2 gets --standalone).
+  const env = {
+    [KEY_VAR]: key,
+    CRUSH_GLOBAL_CONFIG: sessionPath(ctx, 'crush'),
+    CRUSH_GLOBAL_DATA: sessionPath(ctx, 'crush-data'),
+    CRUSH_CLIENT_SERVER: '0',
+  }
+  return { args: [...args], env, unset: [], files: { 'crush/crushrc': rc } }
+}
+
+/** A Bash single-quoted string. */
+function sh(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
 function planClaude({ base, key, model, args }: LaunchContext): LaunchPlan {
