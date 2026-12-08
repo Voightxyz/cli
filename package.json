@@ -1,6 +1,6 @@
 {
   "name": "voight",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Open the coding agent you already use, connected to Voight, with one command.",
   "keywords": [
@@ -13,7 +13,10 @@
     "claude-code",
     "codex",
     "crush",
-    "opencode"
+    "goose",
+    "oh-my-pi",
+    "opencode",
+    "pi"
   ],
   "homepage": "https://voight.xyz",
   "repository": {

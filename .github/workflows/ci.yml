@@ -67,6 +67,17 @@ jobs:
           python-version: '3.12'
       - name: Aider (pip installs aider.exe on PATH)
         run: python -m pip install --disable-pip-version-check aider-chat
+      - name: Goose and Oh My Pi (their own installers), Pi (npm .cmd shim)
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'tools'
+          $env:GOOSE_BIN_DIR = $bin
+          $env:CONFIGURE = 'false'
+          irm https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 | iex
+          $env:PI_INSTALL_DIR = $bin
+          irm https://omp.sh/install.ps1 | iex
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          npm install -g --ignore-scripts @earendil-works/pi-coding-agent
       - name: End to end
         shell: pwsh
         run: |

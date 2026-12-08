@@ -2,9 +2,9 @@
 //
 //   1. install.ps1 through `irm … | iex`, in PowerShell 7 and Windows PowerShell 5.1,
 //      from a fake release; the user PATH is updated; a tampered archive is refused.
-//   2. The installed voight.exe opens Aider, Claude Code, Codex, Crush and OpenCode (npm
-//      .cmd shims, and Aider's .exe) against the real gateway engine, which forwards to a
-//      fake upstream. A message with quotes, & and % must reach the gateway intact (cmd.exe
+//   2. The installed voight.exe opens Aider, Claude Code, Codex, Crush, Goose, Oh My Pi,
+//      OpenCode and Pi (npm .cmd shims, and native .exe files) against the real gateway
+//      engine, which forwards to a fake upstream. A message with quotes, & and % must reach the gateway intact (cmd.exe
 //      escaping), with the right model and key. An OPENAI_BASE_URL in the environment
 //      (a trap on 4999) must never receive a call.
 //
@@ -164,7 +164,10 @@ const tools = [
   { id: 'claude', args: ['-p', MESSAGE], path: '/v1/messages' },
   { id: 'codex', args: ['exec', '--skip-git-repo-check', MESSAGE], path: '/v1/responses' },
   { id: 'crush', args: ['run', MESSAGE], path: '/v1/chat/completions' },
+  { id: 'goose', args: ['run', '-t', MESSAGE], path: '/v1/chat/completions' },
+  { id: 'omp', args: ['-p', MESSAGE], path: '/v1/chat/completions' },
   { id: 'opencode', args: ['run', MESSAGE], path: '/v1/chat/completions' },
+  { id: 'pi', args: ['-p', MESSAGE], path: '/v1/chat/completions' },
 ]
 const escaped = JSON.stringify(MESSAGE).slice(1, -1)
 for (const t of tools) {
@@ -181,6 +184,7 @@ for (const t of tools) {
   check(mine.some((h) => h.body.includes(escaped)), `${t.id}: the message with quotes, & and % arrives intact`)
   check(hits.slice(before).every((h) => !String(h.xApiKey ?? '').startsWith('sk-ant')), `${t.id}: an Anthropic key in the environment never reaches the gateway`)
   check(trap.length === 0, `${t.id}: nothing goes to an inherited OPENAI_BASE_URL`)
+  if (t.id === 'omp') check(hits.slice(before).every((h) => h.path?.startsWith(t.path)), `omp: no probing of other routes on the gateway (${hits.slice(before).map((h) => h.path).join(' ')})`)
 }
 const leftovers = readdirSync(tmpdir()).filter((n) => /^voight-[0-9a-f]{8}-/.test(n))
 check(leftovers.length === 0, `no session folder is left behind (${leftovers.join(', ') || 'none'})`)

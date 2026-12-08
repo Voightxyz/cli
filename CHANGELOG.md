@@ -2,6 +2,14 @@
 
 The voight launcher. Releases are tagged `v<version>`.
 
+## 0.1.3
+
+### Added
+
+- Goose: `voight run goose`. Its own variables (`GOOSE_PROVIDER`, `GOOSE_MODEL`, `OPENAI_HOST`, `OPENAI_API_KEY`) win over its config.yaml and keyring; subagents use the same model.
+- Pi: `voight run pi`. A session extension loaded with `-e` registers a `voight` provider, so `~/.pi` is not touched.
+- Oh My Pi: `voight run omp`. The same session extension, with every role on the chosen model and no first-run setup screen. The gateway is declared as an OpenRouter-style endpoint, so Oh My Pi does not probe other routes on it.
+
 ## 0.1.2
 
 ### Added
