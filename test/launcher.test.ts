@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import { parseArgs, UsageError } from '../src/args.js'
@@ -166,6 +166,74 @@ test('OpenCode: inline config for this session, the key by reference, not in the
   assert.equal(plan.env.OPENCODE_CONFIG_CONTENT!.includes('vk_test'), false)
 })
 
+const session = { ...ctx, sessionDir: '/tmp/voight-s1', platform: 'darwin' as const, home: '/Users/me', env: {} }
+
+test('Aider: its own options from the environment, every model slot on the chosen one, real window and prices', () => {
+  const plan = planLaunch('aider', session)
+  assert.deepEqual(plan.args, ['--resume'])
+  assert.equal(plan.env.AIDER_MODEL, 'openai/qwen/qwen3.8-27b')
+  assert.equal(plan.env.AIDER_WEAK_MODEL, 'openai/qwen/qwen3.8-27b')
+  assert.equal(plan.env.AIDER_EDITOR_MODEL, 'openai/qwen/qwen3.8-27b')
+  assert.equal(plan.env.AIDER_OPENAI_API_BASE, 'https://gateway.voight.xyz/v1')
+  assert.equal(plan.env.OPENAI_API_BASE, 'https://gateway.voight.xyz/v1')
+  assert.equal(plan.env.AIDER_OPENAI_API_KEY, 'vk_test')
+  assert.equal(plan.env.AIDER_MODEL_METADATA_FILE, '/tmp/voight-s1/aider.model.metadata.json')
+  const meta = JSON.parse(plan.files!['aider.model.metadata.json']!)['openai/qwen/qwen3.8-27b']
+  assert.deepEqual(meta, {
+    max_input_tokens: 131072,
+    litellm_provider: 'openai',
+    mode: 'chat',
+    max_output_tokens: 16384,
+    max_tokens: 16384,
+    input_cost_per_token: 0.2 / 1e6,
+    output_cost_per_token: 2 / 1e6,
+  })
+  // An OpenAI key the user has is replaced, and an inherited OPENAI_BASE_URL (which LiteLLM prefers) is dropped.
+  const env = childEnv({ OPENAI_API_KEY: 'sk-real', OPENAI_BASE_URL: 'https://elsewhere/v1', HOME: '/h' }, plan)
+  assert.equal(env.OPENAI_API_KEY, 'vk_test')
+  assert.equal(env.OPENAI_BASE_URL, undefined)
+})
+
+test('Aider: no metadata file when the gateway gives no window', () => {
+  const plan = planLaunch('aider', { ...session, model: { id: 'm', name: 'M' } })
+  assert.deepEqual(plan.files, {})
+  assert.equal(plan.env.AIDER_MODEL_METADATA_FILE, undefined)
+})
+
+test('Crush: a session crushrc that runs the global one first, then Voight on both model slots; state kept apart', () => {
+  const plan = planLaunch('crush', session)
+  assert.deepEqual(plan.args, ['--resume'])
+  assert.equal(plan.env.VOIGHT_API_KEY, 'vk_test')
+  assert.equal(plan.env.CRUSH_GLOBAL_CONFIG, '/tmp/voight-s1/crush')
+  assert.equal(plan.env.CRUSH_GLOBAL_DATA, '/tmp/voight-s1/crush-data')
+  assert.equal(plan.env.CRUSH_CLIENT_SERVER, '0')
+  const rc = plan.files!['crush/crushrc']!
+  assert.match(rc, /if \[ -f '\/Users\/me\/\.config\/crush\/crushrc' \]; then\n {2}__voight_dir=\$PWD\n {2}cd '\/Users\/me\/\.config\/crush' && source \.\/crushrc\n {2}cd "\$__voight_dir"\nfi/)
+  assert.match(rc, /provider add voight --type completions --name Voight --base-url 'https:\/\/gateway\.voight\.xyz\/v1' --api-key "\$VOIGHT_API_KEY"/)
+  assert.match(rc, /model add 'voight\/qwen\/qwen3\.8-27b' --name 'Qwen 3\.8 27B' --context-window 131072 --default-max-tokens 16384 --price-input 0\.2 --price-output 2/)
+  assert.match(rc, /model large 'voight\/qwen\/qwen3\.8-27b'\nmodel small 'voight\/qwen\/qwen3\.8-27b'/)
+  // Voight comes after the user's config, so it wins the model slots.
+  assert.ok(rc.indexOf('source ./crushrc') < rc.indexOf('model large'))
+})
+
+test('Crush: where the global crushrc lives, on every platform; names with quotes stay one argument', () => {
+  const at = (env: Record<string, string>, platform: NodeJS.Platform) => planLaunch('crush', { ...session, env, platform, home: platform === 'win32' ? 'C:\\Users\\me' : '/home/me' }).files!['crush/crushrc']!
+  assert.match(at({ XDG_CONFIG_HOME: '/xdg' }, 'linux'), /cd '\/xdg\/crush'/)
+  assert.match(at({ CRUSH_GLOBAL_CONFIG: '/mine/crush' }, 'linux'), /cd '\/mine\/crush'/)
+  assert.match(at({ USERPROFILE: 'C:\\Users\\me' }, 'win32'), /cd 'C:\/Users\/me\/\.config\/crush'/)
+  assert.match(at({ XDG_CONFIG_HOME: 'D:\\cfg' }, 'win32'), /cd 'D:\/cfg\/crush'/)
+  assert.equal(planLaunch('crush', { ...session, platform: 'win32', sessionDir: 'C:\\Temp\\voight-s1' }).env.CRUSH_GLOBAL_CONFIG, 'C:\\Temp\\voight-s1\\crush')
+  const odd = planLaunch('crush', { ...session, model: { ...QWEN, name: "It's 27B" } }).files!['crush/crushrc']!
+  assert.match(odd, /--name 'It'\\''s 27B'/)
+})
+
+test('the key is never written to a session file, by any tool', () => {
+  for (const t of TOOLS) {
+    const plan = planLaunch(t.id, { ...session, key: 'vk_secret_never_on_disk' })
+    for (const [name, content] of Object.entries(plan.files ?? {})) assert.equal(content.includes('vk_secret_never_on_disk'), false, `${t.id}: ${name}`)
+  }
+})
+
 // ── which ───────────────────────────────────────────────────────────────
 
 test('findExecutable: finds executables on PATH, skips non-executable files', { skip: process.platform === 'win32' }, () => {
@@ -234,6 +302,44 @@ test('run: opens the tool with Voight for this session and remembers the model',
   assert.equal(h.requests[0]!.url.startsWith(DEFAULT_GATEWAY), true)
   assert.equal(readState(h.dir).lastModel, 'qwen/qwen3.8-27b')
   assert.match(h.err(), /Opening Codex with Qwen 3\.8 27B on Voight/)
+})
+
+test('run: session files exist while the tool runs, only for this user, and are gone when it exits', async () => {
+  for (const tool of ['aider', 'crush'] as const) {
+    let seen: { path: string; content: string; mode: number; dirMode: number } | null = null
+    const h = harness({
+      env: { VOIGHT_API_KEY: 'vk_env' },
+      spawn: async (_command, _args, env) => {
+        const path = tool === 'aider' ? env.AIDER_MODEL_METADATA_FILE! : join(env.CRUSH_GLOBAL_CONFIG!, 'crushrc')
+        const sessionDir = tool === 'aider' ? dirname(path) : dirname(dirname(path))
+        seen = { path: sessionDir, content: readFileSync(path, 'utf8'), mode: statSync(path).mode & 0o777, dirMode: statSync(sessionDir).mode & 0o777 }
+        return 3
+      },
+    })
+    assert.equal(await main(['run', tool], h.deps), 3, `${tool}: the tool's exit code comes back`)
+    assert.ok(seen, tool)
+    const s = seen as { path: string; content: string; mode: number; dirMode: number }
+    assert.ok(s.content.length > 0)
+    assert.match(s.path, /voight-[0-9a-f-]{36}$/)
+    if (process.platform !== 'win32') {
+      assert.equal(s.mode, 0o600, tool)
+      assert.equal(s.dirMode, 0o700, tool)
+    }
+    assert.equal(existsSync(s.path), false, `${tool}: the session folder is removed after the session`)
+  }
+})
+
+test('run: the session folder is removed even when the tool fails to start', async () => {
+  let path = ''
+  const h = harness({
+    env: { VOIGHT_API_KEY: 'vk_env' },
+    spawn: async (_c, _a, env) => {
+      path = env.CRUSH_GLOBAL_CONFIG!
+      throw new Error('boom')
+    },
+  })
+  await assert.rejects(main(['run', 'crush'], h.deps), /boom/)
+  assert.equal(existsSync(path), false)
 })
 
 test('run: a missing tool shows its own install command and opens nothing', async () => {

@@ -1,6 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
-import { rmSync } from 'node:fs'
-import { constants } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { parseArgs, UsageError, type Command } from './args.js'
 import { configDir, deleteKey, readKey, readState, saveKey, writeState, type Env } from './config.js'
 import { checkKey, contextLabel, DEFAULT_GATEWAY, fetchModels, gatewayUrl, GatewayError, priceLabel, type Fetch, type Model } from './gateway.js'
@@ -126,11 +128,29 @@ async function run(cmd: Extract<Command, { name: 'run' }>, d: Deps): Promise<num
 
   // 5. Open the tool, with Voight for this session only.
   const toolVersion = VERSION_SENSITIVE.includes(tool.id) ? await d.toolVersion(path) : null
-  const plan = planLaunch(tool.id, { base, key: key.key, model, args: cmd.toolArgs, toolVersion })
+  const sessionDir = join(tmpdir(), `voight-${randomUUID()}`)
+  const plan = planLaunch(tool.id, { base, key: key.key, model, args: cmd.toolArgs, toolVersion, sessionDir, env: d.env, platform: d.platform, home: homedir() })
   if (update.newer) d.stderr.write(`${s.dim(`voight ${update.newer} is available: run voight update`)}\n`)
   const where = base === DEFAULT_GATEWAY ? 'Voight' : base
   d.stderr.write(`${s.dim(`Opening ${tool.name} with ${model.name} on ${where}`)}\n`)
-  return d.spawn(path, plan.args, childEnv(d.env as NodeJS.ProcessEnv, plan))
+  const files = Object.entries(plan.files ?? {})
+  if (files.length === 0) return d.spawn(path, plan.args, childEnv(d.env as NodeJS.ProcessEnv, plan))
+  writeSessionFiles(sessionDir, files)
+  try {
+    return await d.spawn(path, plan.args, childEnv(d.env as NodeJS.ProcessEnv, plan))
+  } finally {
+    rmSync(sessionDir, { recursive: true, force: true })
+  }
+}
+
+/** The session folder is new (mkdir fails if it exists) and only this user can read it. */
+function writeSessionFiles(dir: string, files: [string, string][]): void {
+  mkdirSync(dir, { mode: 0o700 })
+  for (const [name, content] of files) {
+    const target = join(dir, name)
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 })
+    writeFileSync(target, content, { mode: 0o600 })
+  }
 }
 
 function knownTool(name: string): Tool {

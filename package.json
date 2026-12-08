@@ -1,6 +1,6 @@
 {
   "name": "voight",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Open the coding agent you already use, connected to Voight, with one command.",
   "keywords": [
@@ -9,9 +9,11 @@
     "launcher",
     "llm",
     "ai-gateway",
+    "aider",
+    "claude-code",
     "codex",
-    "opencode",
-    "claude-code"
+    "crush",
+    "opencode"
   ],
   "homepage": "https://voight.xyz",
   "repository": {
