@@ -4,13 +4,9 @@ The voight launcher. Releases are tagged `v<version>`.
 
 ## 0.1.4
 
-### Added
-
-- Homebrew: `brew install voightxyz/tap/voight` on macOS and Linux, from the same signed release archives.
-
 ### Changed
 
-- A copy installed with Homebrew is updated with `brew upgrade voight`: `voight update` and the daily notice say so, and voight never replaces the file inside the Homebrew Cellar.
+- Ready for Homebrew: a copy installed with Homebrew is updated with `brew upgrade voight`. `voight update` and the daily notice say so, and voight never replaces the file inside the Homebrew Cellar.
 
 ## 0.1.3
 
